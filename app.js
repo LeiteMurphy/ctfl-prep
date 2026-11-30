@@ -3,8 +3,17 @@
   const KEY = 'ctfl-prep-v1';
   const QUIZ_SIZE = 10, EXAM_MIN = 60, PASS = 0.65;
   const LETTERS = 'ABCD';
+  // Why a question was missed: the label is what you tap, the tip is what to do about it.
+  const WHY = {
+    viz: ['Confundi com um conceito parecido', 'Escreva o par: o que é cada um e onde um termina e o outro começa. Os cards com “×” treinam isso.'],
+    abs: ['Caí numa alternativa absoluta', 'Sempre, nunca, todos, apenas, garante: no ISTQB quase sempre é distrator.'],
+    pra: ['Respondi pela minha prática', 'A prova cobra o que o syllabus diz, não como a sua empresa faz.'],
+    ler: ['Li o enunciado errado', 'Antes das alternativas, sublinhe NÃO, MELHOR, PRIMEIRO, EXCETO.'],
+    calc: ['Errei a conta ou o mapeamento', 'Desenhe a tabela ou o diagrama e marque o que cada caso cobre antes de responder.'],
+    nao: ['Não sabia o conteúdo', 'Releia a seção do syllabus indicada antes de refazer.']
+  };
 
-  let state = SRS.emptyState();
+  let state = Object.assign(SRS.emptyState(), { why: {} });
   try { state = Object.assign(state, JSON.parse(localStorage.getItem(KEY)) || {}); } catch (e) { /* private mode / corrupt: start fresh */ }
   const save = () => { try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) {} };
 
@@ -30,6 +39,9 @@
     const flags = Object.keys(state.flagged).length;
     const st = SRS.streak(state);
     const doneToday = state.days[SRS.today()] || 0;
+    const whyCount = {};
+    for (const id in state.why) if (byId[id]) whyCount[state.why[id]] = (whyCount[state.why[id]] || 0) + 1;
+    const whyTop = Object.entries(whyCount).sort((a, b) => b[1] - a[1]);
     render(`
       <h1>CTFL Prep</h1>
       <div class="panel row spread">
@@ -42,6 +54,9 @@
       </button>
       <button class="btn" data-act="chapters">Quiz por capítulo<span class="sub">${QUIZ_SIZE} questões com explicação na hora</span></button>
       <button class="btn" data-act="errors" ${errs ? '' : 'disabled'}>Revisar erros<span class="sub">${errs ? `${errs} ${errs === 1 ? 'questão' : 'questões'} para dominar` : 'nenhum erro pendente'}</span></button>
+      ${whyTop.length ? `<div class="panel why"><b>Por que você erra</b>
+        ${whyTop.map(([k, n]) => `<div class="row spread"><span>${esc(WHY[k][0])}</span><b>${n}</b></div>`).join('')}
+        <p class="muted small">Foco agora: ${esc(WHY[whyTop[0][0]][1])}</p></div>` : ''}
       <button class="btn" data-act="examIntro">Simulado completo<span class="sub">40 questões · ${EXAM_MIN} min · 65% para passar</span></button>
       ${flags ? `<button class="link" data-act="flags">Questões marcadas como suspeitas (${flags})</button>` : ''}
       <p class="muted small">${DATA.questions.length} questões · ${DATA.cards.length} cards · Syllabus CTFL v4.0</p>
@@ -126,6 +141,20 @@
   }
   const explainHtml = q => `<div class="exp"><p>${esc(q.exp)}</p><p class="muted small">Syllabus, seção ${esc(q.ref)}</p></div>
     <button class="link" data-act="flag" data-arg="${q.id}">${state.flagged[q.id] ? '⚑ Marcada como suspeita (desfazer)' : '⚐ Marcar como suspeita'}</button>`;
+  // Asked after a miss (and when an old miss comes back), so the error notebook also records the cause.
+  function whyHtml(id) {
+    const k = state.why[id];
+    if (k) return `<div class="exp why"><p><b>Motivo:</b> ${esc(WHY[k][0])}</p><p>${esc(WHY[k][1])}</p>
+      <button class="link" data-act="why" data-arg="${id}|">Trocar motivo</button></div>`;
+    return `<div class="exp why"><p><b>Por que você errou essa?</b></p><div class="chips">${Object.entries(WHY).map(([key, [label]]) =>
+      `<button class="chip" data-act="why" data-arg="${id}|${key}">${esc(label)}</button>`).join('')}</div></div>`;
+  }
+  function setWhy(arg, el) {
+    const [id, key] = arg.split('|');
+    if (key) state.why[id] = key; else delete state.why[id];
+    save();
+    el.closest('.why').outerHTML = whyHtml(id);
+  }
   function toggleFlag(id, el) {
     if (state.flagged[id]) delete state.flagged[id]; else state.flagged[id] = 1;
     save();
@@ -135,16 +164,20 @@
   function quiz(list, title) {
     list = list.map(SRS.mix);
     let i = 0, hits = 0;
-    (function show(picked) {
+    (function show(picked, ask) {
       const q = list[i];
       if (!q) return finished(`${hits} de ${list.length} corretas`, hits === list.length ? 'Tudo certo nesta rodada.' : 'As que você errou foram para “Revisar erros”.');
       const answered = picked !== undefined;
       render(`${top(`${title} · ${i + 1}/${list.length}`)}
         <div class="progress"><i style="width:${(i / list.length) * 100}%"></i></div>
         ${questionHtml(q, picked, answered)}
-        ${answered ? explainHtml(q) + `<button class="btn primary" data-act="next">${i + 1 < list.length ? 'Próxima' : 'Ver resultado'}</button>` : ''}`, {
-        home, flag: toggleFlag,
-        pick: a => { a = +a; const ok = a === q.a; if (ok) hits++; SRS.gradeQuestion(state, q.id, ok); save(); show(a); },
+        ${answered ? (ask ? whyHtml(q.id) : '') + explainHtml(q) + `<button class="btn primary" data-act="next">${i + 1 < list.length ? 'Próxima' : 'Ver resultado'}</button>` : ''}`, {
+        home, flag: toggleFlag, why: setWhy,
+        pick: a => {
+          a = +a; const ok = a === q.a; if (ok) hits++;
+          const ask = !ok || (q.id in state.wrong && !state.why[q.id]); // old misses without a cause get asked too
+          SRS.gradeQuestion(state, q.id, ok); save(); show(a, ask);
+        },
         next: () => { i++; show(); }
       });
     })();
@@ -210,8 +243,8 @@
       </div>
       <div class="panel">${Object.entries(per).map(([ch, [h, t]]) => `<div class="row spread"><span>${ch}. ${esc(DATA.chapters[ch])}</span><b>${h}/${t}</b></div>`).join('')}</div>
       <h2>Gabarito comentado</h2>
-      ${list.map((q, n) => `<div class="panel" style="display:grid;gap:10px"><p class="muted small">Questão ${n + 1} · ${answers[n] === null ? 'sem resposta' : answers[n] === q.a ? 'correta' : 'errada'}</p>${questionHtml(q, answers[n], true)}${explainHtml(q)}</div>`).join('')}
-      <button class="btn primary" data-act="home">Voltar ao início</button>`, { home, flag: toggleFlag });
+      ${list.map((q, n) => `<div class="panel" style="display:grid;gap:10px"><p class="muted small">Questão ${n + 1} · ${answers[n] === null ? 'sem resposta' : answers[n] === q.a ? 'correta' : 'errada'}</p>${questionHtml(q, answers[n], true)}${answers[n] !== null && answers[n] !== q.a ? whyHtml(q.id) : ''}${explainHtml(q)}</div>`).join('')}
+      <button class="btn primary" data-act="home">Voltar ao início</button>`, { home, flag: toggleFlag, why: setWhy });
   }
 
   // ---------- Misc ----------

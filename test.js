@@ -7,6 +7,7 @@ require('./questions-ch4.js');
 require('./questions-ch5.js');
 require('./questions-ch6.js');
 require('./cards.js');
+require('./cards-pares.js');
 const assert = require('assert');
 const { SRS, DATA } = globalThis;
 const D = SRS.DAY, now = new Date(2026, 10, 10, 9).getTime();
@@ -75,9 +76,10 @@ assert.equal(SRS.buildExam(DATA.questions).length, 40);
 for (const q of DATA.questions) {
   assert.ok(DATA.chapters[q.ch] && q.id.startsWith(q.ch + '-'), q.id);
   assert.equal(new Set(q.opts).size, 4, q.id);
-  assert.ok(!/(opção|alternativa|letra) [A-D]|respectivamente|das anteriores/i.test(q.q + q.exp), q.id);
+  assert.ok(!/(opção|alternativa|letra) [A-D]\b|respectivamente|das anteriores/i.test(q.q + q.exp), q.id);
 }
 for (const c of DATA.cards) assert.ok(c.id && c.term && c.def, 'card ' + c.id);
+assert.ok(DATA.cards[0].id.startsWith('p-'), 'contrast cards come first');
 assert.equal(new Set(DATA.cards.map(c => c.id)).size, DATA.cards.length);
 assert.equal(new Set(DATA.cards.map(c => c.term.toLowerCase())).size, DATA.cards.length);
 
