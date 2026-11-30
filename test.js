@@ -76,7 +76,7 @@ assert.equal(SRS.buildExam(DATA.questions).length, 40);
 for (const q of DATA.questions) {
   assert.ok(DATA.chapters[q.ch] && q.id.startsWith(q.ch + '-'), q.id);
   assert.equal(new Set(q.opts).size, 4, q.id);
-  assert.ok(!/(opção|alternativa|letra) [A-D]|respectivamente|das anteriores/i.test(q.q + q.exp), q.id);
+  assert.ok(!/(opção|alternativa|letra) [A-D]\b|respectivamente|das anteriores/i.test(q.q + q.exp), q.id);
 }
 for (const c of DATA.cards) assert.ok(c.id && c.term && c.def, 'card ' + c.id);
 assert.ok(DATA.cards[0].id.startsWith('p-'), 'contrast cards come first');
